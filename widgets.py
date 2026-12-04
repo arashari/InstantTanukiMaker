@@ -7,7 +7,7 @@ from wx.lib.agw.customtreectrl import (CustomTreeCtrl, TREE_ITEMTYPE_CHECK,
                                        TR_HAS_VARIABLE_ROW_HEIGHT,
                                        TR_DEFAULT_STYLE, TR_ELLIPSIZE_LONG_ITEMS,
                                        TR_TOOLTIP_ON_LONG_ITEMS,
-                                       EVT_TREE_ITEM_CHECKED)
+                                       EVT_TREE_ITEM_CHECKED, TR_LINES_AT_ROOT)
 from wx.lib.statbmp import GenStaticBitmap
 
 import numpy as np
@@ -232,7 +232,7 @@ class PreviewPanel(wx.Panel):
         self.parent = parent
         self.sizer = wx.BoxSizer(wx.VERTICAL)
         self.bmp_preview = wx.Bitmap()
-        self.sbmp_preview = GenStaticBitmap(self.panel_preview, -1, self.bmp_preview)
+        self.sbmp_preview = wx.StaticBitmap(self.panel_preview, -1, self.bmp_preview)
         self.anime_preview = AnimationCtrl(self.panel_preview, -1)
         self.setting_widgets()
 
@@ -245,8 +245,6 @@ class PreviewPanel(wx.Panel):
     def setting_widgets(self):
         self.panel_preview.SetMinSize(const.DEFAULT_SIZE)
 
-        self.sbmp_preview.SetBackgroundStyle(wx.BG_STYLE_CUSTOM)
-        self.sbmp_preview.Bind(wx.EVT_PAINT, self.on_paint)
         self.sbmp_preview.Bind(wx.EVT_LEFT_DOWN, self.on_left)
         self.sbmp_preview.Bind(wx.EVT_LEFT_DCLICK, self.on_left)
         self.sbmp_preview.Bind(wx.EVT_RIGHT_DOWN, self.on_right)
@@ -259,10 +257,12 @@ class PreviewPanel(wx.Panel):
         self.sbmp_preview.Bind(wx.EVT_MOUSEWHEEL, self.on_wheel)
 
         sizer_view = wx.BoxSizer()
+        sizer_view.Add(self.sbmp_preview, 1, wx.GROW)
         sizer_view.Add(self.anime_preview, 1, wx.GROW)
         self.panel_preview.SetSizer(sizer_view)
+
         self.sizer.Add(self.panel_header, 0, wx.ALIGN_CENTER)
-        self.sizer.Add(self.panel_preview, 0, wx.ALIGN_CENTER)
+        self.sizer.Add(self.panel_preview, 1, wx.GROW)
         self.SetSizer(self.sizer)
 
     def update_display(self):
@@ -276,18 +276,25 @@ class PreviewPanel(wx.Panel):
     def load_frame(self):
         image_preview = CONFIG.manager.get_preview()
         self.bmp_preview = wx.Bitmap.FromBufferRGBA(*image_preview.size, image_preview.tobytes())
-        self.panel_preview.SetMinSize(image_preview.size)
-        self.show_frame()
+        wx.CallAfter(self.show_frame)
 
     def show_frame(self):
         self.sbmp_preview.SetBitmap(self.bmp_preview)
+        self.sbmp_preview.SetMinSize(self.bmp_preview.GetSize())
         self.sbmp_preview.Show()
         self.anime_preview.Stop()
+        self.anime_preview.Hide()
+
+        self.sbmp_preview.Refresh()
+        self.sbmp_preview.Update()
+        self.panel_preview.Layout()
+        self.panel_preview.Refresh()
         wxlib.post_layout(self.GetTopLevelParent())
 
     def show_animation(self):
         self.anime_preview.LoadFile(str(const.PATH_GIF_PREVIEW))
         self.sbmp_preview.Hide()
+        self.anime_preview.Show()
         self.anime_preview.Play()
         self.panel_header.play()
 
@@ -379,10 +386,6 @@ class PreviewPanel(wx.Panel):
 
     def change_frame(self, bmp: wx.Bitmap):
         self.sbmp_preview.SetBitmap(bmp)
-
-    def on_paint(self, event):
-        if self.bmp_preview and self.sbmp_preview:
-            wx.BufferedPaintDC(self.sbmp_preview, self.bmp_preview)
 
     def on_focus(self, event):
         is_focused = event.GetEventType() == wx.wxEVT_SET_FOCUS
@@ -537,8 +540,8 @@ class PropertyPanel(wx.Panel):
         self.spin_alpha.Bind(wx.EVT_SPINCTRLDOUBLE, self.on_color)
         self.spin_alpha.Bind(wx.EVT_TEXT_ENTER, self.on_color)
 
-        self.combo_blend.Append(const.MODES_BLEND)
-        self.combo_blend.SetValue(const.BlendMode.NONE)
+        self.combo_blend.Append([_(mode) for mode in const.MODES_BLEND])
+        self.combo_blend.SetValue(_(const.BlendMode.NONE))
 
         self.check_alias.Bind(wx.EVT_CHECKBOX, self.on_alias)
         self.check_flip.Bind(wx.EVT_CHECKBOX, self.on_flip)
@@ -1000,7 +1003,7 @@ class PartsTreeCtrl(CustomTreeCtrl):
 
     def __init__(self, parent):
         super().__init__(parent, -1, pos=wx.DefaultPosition, size=wx.DefaultSize,
-                         style=self.STYLE_TREE, agwStyle=TR_DEFAULT_STYLE,
+                         style=self.STYLE_TREE, agwStyle=TR_DEFAULT_STYLE | TR_LINES_AT_ROOT,
                          validator=wx.DefaultValidator,
                          name="CustomTreeCtrl")
         self.target_post = self.GetTopLevelParent()
@@ -1418,7 +1421,7 @@ class ComponentPanel(wx.Panel):
         self.flc = FileListCtrl(self.panel_file)
         self.tree = PartsTreeCtrl(self.panel_parts)
 
-        sbox = wx.StaticBox(self, -1, "画像構成")
+        sbox = wx.StaticBox(self, -1, _("画像構成"))
         self.sbsizer = wx.StaticBoxSizer(sbox, wx.VERTICAL)
         self.setting_widgets()
 
@@ -1537,19 +1540,25 @@ class CompositePanel(wx.Panel):
 
         self.panel_grid.Hide()
 
-        self.combo_filter_color.Append(const.FILTERS_COLOR)
-        self.combo_filter_color.SetValue(const.ColorFilter.NONE)
+                # 用 clientData 存原文，显示用译文
+        for mode in const.FILTERS_COLOR:
+            self.combo_filter_color.Append(_(mode), clientData=mode)
+        self.combo_filter_color.SetSelection(0)
+
         self.combo_filter_color.Bind(wx.EVT_COMBOBOX, self.on_filter)
         self.combo_filter_color.Bind(wx.EVT_MOUSEWHEEL, lambda e: None)
-        self.combo_filter_image.Append(const.FILTERS_IMAGE)
-        self.combo_filter_image.SetValue(const.ColorFilter.NONE)
+
+        for mode in const.FILTERS_IMAGE:
+            self.combo_filter_image.Append(_(mode), clientData=mode)
+        self.combo_filter_image.SetSelection(0)
+
         self.combo_filter_image.Bind(wx.EVT_COMBOBOX, self.on_filter)
         self.combo_filter_image.Bind(wx.EVT_MOUSEWHEEL, lambda e: None)
 
         self.btn_clear.Bind(wx.EVT_BUTTON, self.on_clear)
 
-        self.combo_save.Append(const.MODES_SAVE)
-        self.combo_save.SetValue(const.SaveMode.GIF)
+        self.combo_save.Append([_(mode) for mode in const.MODES_SAVE])
+        self.combo_save.SetValue(_(const.SaveMode.GIF))
         self.combo_save.Bind(wx.EVT_MOUSEWHEEL, lambda e: None)
         self.btn_save.Bind(wx.EVT_BUTTON, self.on_save)
 
@@ -1572,7 +1581,7 @@ class CompositePanel(wx.Panel):
 
         sizer_duration = wx.BoxSizer(wx.VERTICAL)
         sizer_radio = wx.BoxSizer()
-        sizer_radio.Add(wx.StaticText(self, -1, "表示間隔(ms)"), 0, wx.RIGHT, 10)
+        sizer_radio.Add(wx.StaticText(self, -1, _("表示間隔(ms)")), 0, wx.RIGHT, 10)
         sizer_radio.Add(self.radio_single, 0)
         sizer_radio.Add(self.radio_multi, 0)
 
@@ -1633,8 +1642,8 @@ class CompositePanel(wx.Panel):
         self.panel_grid.SetupScrolling(scroll_x=True, scroll_y=False)
 
         need_duration = CONFIG.manager.number_frames != 1
-        self.spin_duration.Enable(need_duration)
-        self.grid_duration.Enable(need_duration)
+        self.spin_duration.Enable(bool(need_duration))
+        self.grid_duration.Enable(bool(need_duration))
 
         self.combo_filter_color.SetValue(CONFIG.manager.filter_color)
         self.combo_filter_image.SetValue(CONFIG.manager.filter_image)
@@ -1746,12 +1755,12 @@ class CompositePanel(wx.Panel):
         if not path_save:
             return
 
-        wxlib.post_start_progress(self.target_post, "少しお待ちください…", _("保存中"))
+        wxlib.post_start_progress(self.target_post, _("少しお待ちください…"), _("保存中"))
         thread_gif = threading.Thread(target=self.thread_gif, args=(path_save,))
         thread_gif.start()
 
     def thread_gif(self, path_save):
-        with wxlib.progress_context(self.target_post, "保存に失敗しました…", _("保存失敗")):
+        with wxlib.progress_context(self.target_post, _("保存に失敗しました…"), _("保存失敗")):
             is_single = self.radio_single.GetValue()
             CONFIG.manager.save_gif(path_save, is_single)
             self.complete_save(path_save.parent)
@@ -1761,12 +1770,12 @@ class CompositePanel(wx.Panel):
         if not folder_save:
             return
 
-        wxlib.post_start_progress(self.GetTopLevelParent(), "少しお待ちください…", _("保存中"))
+        wxlib.post_start_progress(self.GetTopLevelParent(), _("少しお待ちください…"), _("保存中"))
         thread_sequence = threading.Thread(target=self.thread_sequence, args=(folder_save,))
         thread_sequence.start()
 
     def thread_sequence(self, folder_save):
-        with wxlib.progress_context(self.target_post, "保存に失敗しました…", _("保存失敗")):
+        with wxlib.progress_context(self.target_post, _("保存に失敗しました…"), _("保存失敗")):
             CONFIG.manager.save_png_sequence(folder_save)
             self.complete_save(folder_save)
 
@@ -1775,12 +1784,12 @@ class CompositePanel(wx.Panel):
         if not path_save:
             return
 
-        wxlib.post_start_progress(self.GetTopLevelParent(), "少しお待ちください…", _("保存中"))
+        wxlib.post_start_progress(self.GetTopLevelParent(), _("少しお待ちください…"), _("保存中"))
         thread_apng = threading.Thread(target=self.thread_apng, args=(path_save,))
         thread_apng.start()
 
     def thread_apng(self, path_save):
-        with wxlib.progress_context(self.target_post, "保存に失敗しました…", _("保存失敗")):
+        with wxlib.progress_context(self.target_post, _("保存に失敗しました…"), _("保存失敗")):
             is_single = self.radio_single.GetValue()
             CONFIG.manager.save_apng(path_save, is_single)
             self.complete_save(path_save.parent)
